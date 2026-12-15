@@ -25,7 +25,7 @@ from ..core import (
 APP_TITLE = "二维码工坊  ·  Offline QR Studio"
 
 LIGHT_QSS = """
-QWidget { font-family: 'Microsoft YaHei UI','Microsoft YaHei',sans-serif; font-size: 13px; }
+QWidget { font-family: 'Microsoft YaHei UI','Microsoft YaHei',sans-serif; font-size: 15px; }
 QMainWindow, #central { background: #F2F4F9; }
 #header { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #4361EE, stop:1 #7209B7);
           border-radius: 14px; }
@@ -34,10 +34,10 @@ QMainWindow, #central { background: #F2F4F9; }
 #panel { background: #F2F4F9; border: none; }
 QFrame.card { background: #FFFFFF; border: 1px solid #E6E9F2; border-radius: 12px; }
 QLabel.cardTitle { font-size: 14px; font-weight: bold; color: #22243B; }
-QLabel.field { color: #5B6076; font-size: 12px; }
-QLabel.hint { color: #9AA0B5; font-size: 11px; }
-QPlainTextEdit, QComboBox, QSpinBox { background: #F7F8FC; border: 1px solid #DDE1EC;
-    border-radius: 7px; padding: 5px 8px; color: #22243B; }
+QLabel.field { color: #33394D; font-size: 14px; font-weight: 500; }
+QLabel.hint { color: #636B80; font-size: 13px; }
+QPlainTextEdit, QComboBox, QSpinBox { background: #FFFFFF; border: 1px solid #BFC6D8;
+    border-radius: 7px; padding: 6px 9px; color: #1A1D2B; }
 QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #4361EE; }
 QComboBox::drop-down { border: none; width: 18px; }
 QSpinBox::up-button, QSpinBox::down-button { border: none; background: transparent; }
@@ -64,7 +64,7 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 """
 
 DARK_QSS = """
-QWidget { font-family: 'Microsoft YaHei UI','Microsoft YaHei',sans-serif; font-size: 13px; }
+QWidget { font-family: 'Microsoft YaHei UI','Microsoft YaHei',sans-serif; font-size: 15px; }
 QMainWindow, #central { background: #171925; }
 #header { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #3A4FB5, stop:1 #6A2C9E);
           border-radius: 14px; }
