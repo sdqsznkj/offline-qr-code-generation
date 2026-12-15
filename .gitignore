@@ -11,9 +11,10 @@ build/
 dist/
 *.spec
 
-# 编辑器 / 系统
+# 编辑器 / 系统 / 项目数据
 .vscode/
 .idea/
+.workbuddy/
 .DS_Store
 Thumbs.db
 

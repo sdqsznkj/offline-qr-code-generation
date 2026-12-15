@@ -30,10 +30,11 @@ python main.py
 
 ```bash
 pip install pyinstaller
-pyinstaller -F -w main.py -n 二维码工坊
+python build_exe.py
 ```
 
-产物在 `dist/` 目录。
+产物为 `dist/二维码工坊.exe`（单文件，约 90 MB，无需安装 Python 即可运行）。
+打包脚本 `build_exe.py` 已包含图标与 Qt 插件的收集配置。
 
 ## 在项目中使用渲染核心
 
