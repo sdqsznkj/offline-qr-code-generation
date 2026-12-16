@@ -164,7 +164,11 @@ class ColorField(QWidget):
         return self._color
 
     def _pick(self):
-        dlg = ColorDialog(QColor(self._color), "选择颜色", self)
+        # parent 必须是顶层主窗口：MaskDialogBase 用 parent 的宽高做遮罩尺寸，
+        # 传 ColorField 自身（只有几十像素高）会让弹窗缩成一条，几乎无法操作。
+        win = self.window()
+        dlg = ColorDialog(QColor(self._color), "选择颜色", win)
+        dlg.setGeometry(win.frameGeometry())
         if dlg.exec() and dlg.color.isValid():
             self.set_color(dlg.color.name())
             self.colorChanged.emit(self._color)
