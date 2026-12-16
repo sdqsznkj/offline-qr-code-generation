@@ -33,9 +33,9 @@ QMainWindow, #central { background: #F2F4F9; }
 #headerSub { color: #E8E6FF; font-size: 12px; }
 #panel { background: #F2F4F9; border: none; }
 QFrame.card { background: #FFFFFF; border: 1px solid #E6E9F2; border-radius: 12px; }
-QLabel.cardTitle { font-size: 14px; font-weight: bold; color: #22243B; }
-QLabel.field { color: #33394D; font-size: 14px; font-weight: 500; }
-QLabel.hint { color: #636B80; font-size: 13px; }
+QLabel#cardTitle { font-size: 14px; font-weight: bold; color: #22243B; }
+QLabel#field { color: #33394D; font-size: 14px; }
+QLabel#hint { color: #636B80; font-size: 13px; }
 QPlainTextEdit, QComboBox, QSpinBox { background: #FFFFFF; border: 1px solid #BFC6D8;
     border-radius: 7px; padding: 6px 9px; color: #1A1D2B; }
 QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #4361EE; }
@@ -57,6 +57,7 @@ QPushButton.primary:hover { background: #3555E0; }
 QPushButton.colorBtn { border: 1px solid #C9CEDD; border-radius: 7px; }
 #previewCard { background: #FFFFFF; border: 1px solid #E6E9F2; border-radius: 12px; }
 #previewLabel { background: #FFFFFF; border: none; }
+QLabel#previewTitle { font-size: 14px; font-weight: bold; color: #22243B; }
 #statusOk { color: #2A9D6E; font-size: 12px; }
 QScrollBar:vertical { width: 10px; background: transparent; margin: 2px; }
 QScrollBar::handle:vertical { background: #C9CEDD; border-radius: 5px; min-height: 30px; }
@@ -72,9 +73,9 @@ QMainWindow, #central { background: #171925; }
 #headerSub { color: #D6D2FF; font-size: 12px; }
 #panel { background: #171925; border: none; }
 QFrame.card { background: #212535; border: 1px solid #30364C; border-radius: 12px; }
-QLabel.cardTitle { font-size: 14px; font-weight: bold; color: #EEF0FA; }
-QLabel.field { color: #AFB5CC; font-size: 12px; }
-QLabel.hint { color: #6F7690; font-size: 11px; }
+QLabel#cardTitle { font-size: 14px; font-weight: bold; color: #EEF0FA; }
+QLabel#field { color: #AFB5CC; font-size: 14px; }
+QLabel#hint { color: #9AA1B8; font-size: 13px; }
 QPlainTextEdit, QComboBox, QSpinBox { background: #191C2A; border: 1px solid #343A52;
     border-radius: 7px; padding: 5px 8px; color: #EEF0FA; }
 QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #6C86FF; }
@@ -96,7 +97,8 @@ QPushButton.primary:hover { background: #3555E0; }
 QPushButton.colorBtn { border: 1px solid #4A516C; border-radius: 7px; }
 #previewCard { background: #FFFFFF; border: 1px solid #30364C; border-radius: 12px; }
 #previewLabel { background: #FFFFFF; border: none; }
-#statusOk { color: #4FD39A; font-size: 12px; }
+QLabel#previewTitle { font-size: 14px; font-weight: bold; color: #22243B; }
+#statusOk { color: #2A9D6E; font-size: 12px; }
 QScrollBar:vertical { width: 10px; background: transparent; margin: 2px; }
 QScrollBar::handle:vertical { background: #3A415C; border-radius: 5px; min-height: 30px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
@@ -238,7 +240,7 @@ class MainWindow(QMainWindow):
         pc.setSpacing(12)
         ph = QHBoxLayout()
         lbl = QLabel("实时预览")
-        lbl.setObjectName("cardTitle")
+        lbl.setObjectName("previewTitle")
         ph.addWidget(lbl, 1)
         self.status = QLabel("● 已就绪")
         self.status.setObjectName("statusOk")
