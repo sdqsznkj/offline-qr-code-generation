@@ -164,11 +164,14 @@ class ColorField(QWidget):
         return self._color
 
     def _pick(self):
-        # parent 必须是顶层主窗口：MaskDialogBase 用 parent 的宽高做遮罩尺寸，
-        # 传 ColorField 自身（只有几十像素高）会让弹窗缩成一条，几乎无法操作。
+        # ColorDialog 继承 MaskDialogBase，其 windowFlags 只有 FramelessWindowHint
+        # （不带 Window 位），因此它是嵌在主窗口里的子控件而非独立顶层窗口：
+        # 几何坐标必须用父窗口的客户区坐标 rect()，不能用屏幕坐标 frameGeometry()，
+        # 否则弹窗会整体向右下偏移并被主窗口右/下边缘裁掉，确定/取消按钮点不到。
         win = self.window()
         dlg = ColorDialog(QColor(self._color), "选择颜色", win)
-        dlg.setGeometry(win.frameGeometry())
+        dlg.setGeometry(win.rect())
+        dlg.raise_()
         if dlg.exec() and dlg.color.isValid():
             self.set_color(dlg.color.name())
             self.colorChanged.emit(self._color)
