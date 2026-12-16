@@ -4,6 +4,8 @@
 
 界面采用顶部导航分页布局（首页 / 样式 / 颜色 / Logo / 文字 / 背景 / 关于），支持浅色 / 深色主题切换，在「关于」页或右上角按钮切换。
 
+![软件首页](docs/images/home-light.png)
+
 ## 功能
 
 - **基本设置**：任意内容（文字 / 网址）、纠错级别（L/M/Q/H）、模块像素、静默边距
@@ -80,6 +82,9 @@ python -m unittest discover -s tests -v
 │   ├── templates.py        # 样式模板持久化
 │   └── ui/
 │       └── main_window.py  # PyQt6 主界面
+├── docs/
+│   └── images/
+│       └── home-light.png  # README 软件首页截图
 └── tests/
     └── test_core.py        # 核心逻辑测试
 ```
