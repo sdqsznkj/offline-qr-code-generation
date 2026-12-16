@@ -195,6 +195,54 @@ class BasePage(QWidget):
         raise NotImplementedError
 
 
+class PreviewPanel(QWidget):
+    """全局常驻的预览面板：所有页面共享，实时反映当前配置。"""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(14)
+        card = SettingCard("实时预览", self)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.preview = QLabel(self)
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setMinimumSize(200, 200)
+        self.preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        card.vbox.addWidget(self.preview, 1)
+        row1 = QHBoxLayout()
+        self.fmt = ComboBox(self)
+        self.fmt.addItems(["PNG 图片", "JPG 图片"])
+        self.scale = SpinBox(self)
+        self.scale.setRange(1, 5)
+        self.scale.setValue(2)
+        self.scale.setPrefix("× ")
+        row1.addWidget(CaptionLabel("格式", self))
+        row1.addWidget(self.fmt, 1)
+        row1.addWidget(CaptionLabel("倍数", self))
+        row1.addWidget(self.scale)
+        row2 = QHBoxLayout()
+        self.cfg_btn = PushButton(F.SETTING, "配置", self)
+        self.cfg_btn.clicked.connect(self._config_menu)
+        self.export_btn = PrimaryPushButton(F.SAVE, "导出图片", self)
+        self.export_btn.clicked.connect(self.app.export_image)
+        row2.addWidget(self.cfg_btn)
+        row2.addWidget(self.export_btn, 1)
+        card.addLayout(row1)
+        card.addLayout(row2)
+        lay.addWidget(card, 1)
+
+    def _config_menu(self):
+        from qfluentwidgets import RoundMenu, Action
+        menu = RoundMenu(parent=self)
+        menu.addAction(Action(F.SAVE, "保存配置…", self, triggered=self.app.save_config))
+        menu.addAction(Action(F.ADD, "加载配置…", self, triggered=self.app.load_config))
+        menu.addSeparator()
+        menu.addAction(Action(F.DELETE, "重置为默认", self, triggered=self.app.reset_config))
+        menu.exec(self.cfg_btn.mapToGlobal(self.cfg_btn.rect().bottomLeft()))
+
+
 class HomePage(BasePage):
     TITLE = "生成二维码"
     DESC = "输入内容，实时预览，一键导出。所有处理都在本机完成。"
@@ -213,43 +261,7 @@ class HomePage(BasePage):
         self.ec.currentIndexChanged.connect(self.notify)
         card.add(FieldRow("纠错级别", self.ec))
         self.root.addWidget(card)
-
-        pcard = SettingCard("实时预览")
-        pcard.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.preview = QLabel(self)
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumSize(320, 320)
-        self.preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        pcard.vbox.addWidget(self.preview, 1)
-        act = QHBoxLayout()
-        self.fmt = ComboBox(self)
-        self.fmt.addItems(["PNG 图片", "JPG 图片"])
-        self.scale = SpinBox(self)
-        self.scale.setRange(1, 5)
-        self.scale.setValue(2)
-        self.scale.setPrefix("× ")
-        self.cfg_btn = PushButton(F.SETTING, "配置", self)
-        self.cfg_btn.clicked.connect(self._config_menu)
-        self.export_btn = PrimaryPushButton(F.SAVE, "导出图片", self)
-        self.export_btn.clicked.connect(self.app.export_image)
-        act.addWidget(CaptionLabel("格式", self))
-        act.addWidget(self.fmt)
-        act.addWidget(CaptionLabel("倍数", self))
-        act.addWidget(self.scale)
-        act.addStretch(1)
-        act.addWidget(self.cfg_btn)
-        act.addWidget(self.export_btn)
-        pcard.addLayout(act)
-        self.root.addWidget(pcard, 1)
-
-    def _config_menu(self):
-        from qfluentwidgets import RoundMenu, Action
-        menu = RoundMenu(parent=self)
-        menu.addAction(Action(F.SAVE, "保存配置…", self, triggered=self.app.save_config))
-        menu.addAction(Action(F.ADD, "加载配置…", self, triggered=self.app.load_config))
-        menu.addSeparator()
-        menu.addAction(Action(F.DELETE, "重置为默认", self, triggered=self.app.reset_config))
-        menu.exec(self.cfg_btn.mapToGlobal(self.cfg_btn.rect().bottomLeft()))
+        self.root.addStretch(1)
 
     def sync(self):
         c = self.app.cfg
@@ -898,7 +910,7 @@ class BatchPage(BasePage):
         if not items:
             InfoBar.warning("没有内容", "请先输入或选择要生成的二维码内容", parent=self.app, duration=2500)
             return
-        ext = "png" if self.app.home.fmt.currentIndex() == 0 else "jpg"
+        ext = "png" if self.app.preview_panel.fmt.currentIndex() == 0 else "jpg"
         path, _ = QFileDialog.getSaveFileName(self.app, "保存批量 ZIP", "二维码批量.zip", "ZIP 压缩包 (*.zip)")
         if not path:
             return
@@ -908,7 +920,7 @@ class BatchPage(BasePage):
         self.export_btn.setEnabled(False)
         self.progress.setValue(0)
         mode = ["custom", "index", "content"][self.name_mode.currentIndex()]
-        self._worker = BatchWorker(cfg, items, path, ext, self.app.home.scale.value(),
+        self._worker = BatchWorker(cfg, items, path, ext, self.app.preview_panel.scale.value(),
                                    mode, self.caption_tpl.text(), self.app)
         self._worker.progressed.connect(self._on_progress)
         self._worker.succeeded.connect(lambda r: self._on_done(r, path))
@@ -1025,7 +1037,16 @@ class MainWindow(QMainWindow):
         for page in self.stack_pages:
             self.stack.addWidget(page)
         self.pivot.currentItemChanged.connect(self._on_route)
-        root.addWidget(self.stack, 1)
+
+        # 左侧分页 + 右侧全局常驻预览（所有页面共享，实时更新）
+        body = QHBoxLayout()
+        body.setContentsMargins(24, 20, 24, 24)
+        body.setSpacing(20)
+        body.addWidget(self.stack, 1)
+        self.preview_panel = PreviewPanel(self)
+        self.preview_panel.setFixedWidth(400)
+        body.addWidget(self.preview_panel)
+        root.addLayout(body, 1)
 
     def _on_route(self, key):
         if key in self._routes:
@@ -1058,14 +1079,14 @@ class MainWindow(QMainWindow):
             qimg = QImage(data, img.width, img.height, img.width * 4,
                           QImage.Format.Format_RGBA8888)
             pix = QPixmap.fromImage(qimg)
-            avail = self.home.preview.size()
+            avail = self.preview_panel.preview.size()
             # 用较短边作为正方形上限，避免超宽 label 下图片贴底被裁
             side = max(1, min(avail.width(), avail.height()) - 48)
             target = pix.scaled(side, side,
                                 Qt.AspectRatioMode.KeepAspectRatio,
                                 Qt.TransformationMode.SmoothTransformation)
             self._last_pixmap = target
-            self.home.preview.setPixmap(target)
+            self.preview_panel.preview.setPixmap(target)
         except Exception as e:
             InfoBar.error("生成失败", str(e), parent=self, duration=3000,
                           position=InfoBarPosition.TOP)
@@ -1082,8 +1103,8 @@ class MainWindow(QMainWindow):
 
     def export_image(self):
         cfg = self._collect_all()
-        cfg.export_scale = self.home.scale.value()
-        ext = "png" if self.home.fmt.currentIndex() == 0 else "jpg"
+        cfg.export_scale = self.preview_panel.scale.value()
+        ext = "png" if self.preview_panel.fmt.currentIndex() == 0 else "jpg"
         path, _ = QFileDialog.getSaveFileName(self, "保存二维码", f"二维码.{ext}",
                                               f"{ext.upper()} 图片 (*.{ext})")
         if not path:
