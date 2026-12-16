@@ -1,7 +1,8 @@
-"""主界面。
+"""主界面 —— 基于 PyQt6-Fluent-Widgets 的现代化 Fluent Design 布局。
 
-布局：左侧可滚动的设置面板（卡片式分区），右侧实时预览 + 导出。
-所有参数改动即时预览，纯本地渲染。
+布局：顶部标题栏 + Fluent Pivot 导航 + 多个设置子页面（QStackedWidget）。
+首页集成内容输入、大尺寸实时预览与导出；其余参数按类别分到独立页面。
+明暗主题由 qfluentwidgets 统一管理。渲染仍走本地 core.py，全程离线。
 """
 
 from __future__ import annotations
@@ -11,149 +12,80 @@ import os
 import sys
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QImage, QPixmap
+from PyQt6.QtGui import QColor, QImage, QPalette, QPixmap
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
-    QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
-    QSpinBox, QSlider, QVBoxLayout, QWidget, QColorDialog, QSizePolicy,
+    QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
+    QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+)
+from qfluentwidgets import (
+    FluentIcon as F, Pivot,
+    PrimaryPushButton, PushButton, ComboBox, SpinBox, Slider, CheckBox,
+    PlainTextEdit, LineEdit, BodyLabel, SubtitleLabel, CaptionLabel,
+    TitleLabel, CardWidget, ColorDialog, setTheme, Theme,
+    InfoBar, InfoBarPosition,
 )
 
 from ..core import (
     MODULE_STYLES, EYE_STYLES, GRADIENT_DIRECTIONS, QRConfig, render_qr, save_qr,
 )
 
-APP_TITLE = "二维码工坊  ·  Offline QR Studio"
-
-LIGHT_QSS = """
-QWidget { font-family: 'Microsoft YaHei UI','Microsoft YaHei',sans-serif; font-size: 15px; }
-QMainWindow, #central { background: #F2F4F9; }
-#header { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #4361EE, stop:1 #7209B7);
-          border-radius: 14px; }
-#headerTitle { color: #FFFFFF; font-size: 20px; font-weight: bold; }
-#headerSub { color: #E8E6FF; font-size: 12px; }
-#panel { background: #F2F4F9; border: none; }
-QFrame.card { background: #FFFFFF; border: 1px solid #E6E9F2; border-radius: 12px; }
-QLabel#cardTitle { font-size: 14px; font-weight: bold; color: #22243B; }
-QLabel#field { color: #33394D; font-size: 14px; }
-QLabel#hint { color: #636B80; font-size: 13px; }
-QPlainTextEdit, QComboBox, QSpinBox { background: #FFFFFF; border: 1px solid #BFC6D8;
-    border-radius: 7px; padding: 6px 9px; color: #1A1D2B; }
-QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #4361EE; }
-QComboBox::drop-down { border: none; width: 18px; }
-QSpinBox::up-button, QSpinBox::down-button { border: none; background: transparent; }
-QSlider::groove:horizontal { height: 6px; background: #E4E7F1; border-radius: 3px; }
-QSlider::handle:horizontal { width: 16px; height: 16px; margin: -5px 0;
-    background: #4361EE; border-radius: 8px; }
-QCheckBox { color: #3A3F55; spacing: 8px; }
-QCheckBox::indicator { width: 17px; height: 17px; border-radius: 5px;
-    border: 1px solid #C9CEDD; background: #FFFFFF; }
-QCheckBox::indicator:checked { background: #4361EE; border: 1px solid #4361EE; }
-QPushButton { background: #FFFFFF; color: #3A3F55; border: 1px solid #DDE1EC;
-    border-radius: 8px; padding: 7px 12px; }
-QPushButton:hover { border-color: #4361EE; color: #4361EE; }
-QPushButton.primary { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-    stop:0 #4361EE, stop:1 #5A78FF); color: #FFFFFF; border: none; font-weight: bold; }
-QPushButton.primary:hover { background: #3555E0; }
-QPushButton.colorBtn { border: 1px solid #C9CEDD; border-radius: 7px; }
-#previewCard { background: #FFFFFF; border: 1px solid #E6E9F2; border-radius: 12px; }
-#previewLabel { background: #FFFFFF; border: none; }
-QLabel#previewTitle { font-size: 14px; font-weight: bold; color: #22243B; }
-#statusOk { color: #2A9D6E; font-size: 12px; }
-QScrollBar:vertical { width: 10px; background: transparent; margin: 2px; }
-QScrollBar::handle:vertical { background: #C9CEDD; border-radius: 5px; min-height: 30px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-"""
-
-DARK_QSS = """
-QWidget { font-family: 'Microsoft YaHei UI','Microsoft YaHei',sans-serif; font-size: 15px; }
-QMainWindow, #central { background: #171925; }
-#header { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #3A4FB5, stop:1 #6A2C9E);
-          border-radius: 14px; }
-#headerTitle { color: #FFFFFF; font-size: 20px; font-weight: bold; }
-#headerSub { color: #D6D2FF; font-size: 12px; }
-#panel { background: #171925; border: none; }
-QFrame.card { background: #212535; border: 1px solid #30364C; border-radius: 12px; }
-QLabel#cardTitle { font-size: 14px; font-weight: bold; color: #EEF0FA; }
-QLabel#field { color: #AFB5CC; font-size: 14px; }
-QLabel#hint { color: #9AA1B8; font-size: 13px; }
-QPlainTextEdit, QComboBox, QSpinBox { background: #191C2A; border: 1px solid #343A52;
-    border-radius: 7px; padding: 5px 8px; color: #EEF0FA; }
-QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #6C86FF; }
-QComboBox::drop-down { border: none; width: 18px; }
-QSpinBox::up-button, QSpinBox::down-button { border: none; background: transparent; }
-QSlider::groove:horizontal { height: 6px; background: #343A52; border-radius: 3px; }
-QSlider::handle:horizontal { width: 16px; height: 16px; margin: -5px 0;
-    background: #6C86FF; border-radius: 8px; }
-QCheckBox { color: #C7CCE0; spacing: 8px; }
-QCheckBox::indicator { width: 17px; height: 17px; border-radius: 5px;
-    border: 1px solid #4A516C; background: #191C2A; }
-QCheckBox::indicator:checked { background: #6C86FF; border: 1px solid #6C86FF; }
-QPushButton { background: #262B3D; color: #D7DBEE; border: 1px solid #343A52;
-    border-radius: 8px; padding: 7px 12px; }
-QPushButton:hover { border-color: #6C86FF; color: #FFFFFF; }
-QPushButton.primary { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-    stop:0 #4361EE, stop:1 #7B2FBF); color: #FFFFFF; border: none; font-weight: bold; }
-QPushButton.primary:hover { background: #3555E0; }
-QPushButton.colorBtn { border: 1px solid #4A516C; border-radius: 7px; }
-#previewCard { background: #FFFFFF; border: 1px solid #30364C; border-radius: 12px; }
-#previewLabel { background: #FFFFFF; border: none; }
-QLabel#previewTitle { font-size: 14px; font-weight: bold; color: #22243B; }
-#statusOk { color: #2A9D6E; font-size: 12px; }
-QScrollBar:vertical { width: 10px; background: transparent; margin: 2px; }
-QScrollBar::handle:vertical { background: #3A415C; border-radius: 5px; min-height: 30px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-"""
+APP_TITLE = "二维码工坊"
 
 
-class ColorButton(QPushButton):
-    """显示当前颜色、点击弹出取色器的按钮。"""
-    colorChanged = pyqtSignal(str)
-
-    def __init__(self, color: str, parent=None):
+class SettingCard(CardWidget):
+    """带标题的卡片容器。"""
+    def __init__(self, title: str, parent=None):
         super().__init__(parent)
-        self.setProperty("class", "colorBtn")
-        self._color = color
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(30)
-        self.setMinimumWidth(64)
-        self.clicked.connect(self._pick)
-        self.set_color(color)
+        self.vbox = QVBoxLayout(self)
+        self.vbox.setContentsMargins(20, 18, 20, 20)
+        self.vbox.setSpacing(14)
+        self.vbox.addWidget(SubtitleLabel(title, self))
 
-    def set_color(self, color: str):
-        self._color = color
-        self.setStyleSheet(
-            f"QPushButton.colorBtn {{ background: {color}; border: 1px solid "
-            f"{'#4A516C' if QApplication.instance().property('dark') else '#C9CEDD'}; }}"
-        )
-        self.colorChanged.emit(color)
+    def add(self, widget):
+        self.vbox.addWidget(widget)
+        return widget
 
-    def color(self) -> str:
-        return self._color
-
-    def _pick(self):
-        c = QColorDialog.getColor(QColor(self._color), self, "选择颜色")
-        if c.isValid():
-            self.set_color(c.name())
+    def addLayout(self, layout):
+        self.vbox.addLayout(layout)
+        return layout
 
 
-class SliderRow(QWidget):
+class FieldRow(QWidget):
+    """左标签 + 右控件的一行。"""
+    def __init__(self, label: str, widget, width: int = 96, parent=None):
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
+        lb = BodyLabel(label, self)
+        lb.setFixedWidth(width)
+        lb.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(lb)
+        lay.addWidget(widget, 1)
+
+
+class SliderField(QWidget):
     """滑块 + 数值标签。"""
+    valueChanged = pyqtSignal(int)
+
     def __init__(self, minimum, maximum, value, suffix="", parent=None):
         super().__init__(parent)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
+        lay.setSpacing(12)
+        self.slider = Slider(Qt.Orientation.Horizontal, self)
         self.slider.setRange(minimum, maximum)
         self.slider.setValue(value)
-        self.label = QLabel(f"{value}{suffix}")
-        self.label.setFixedWidth(44)
-        self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.suffix = suffix
+        self.label = CaptionLabel(f"{value}{suffix}", self)
+        self.label.setFixedWidth(48)
         lay.addWidget(self.slider, 1)
         lay.addWidget(self.label)
-        self.slider.valueChanged.connect(
-            lambda v: self.label.setText(f"{v}{self.suffix}")
-        )
+        self.suffix = suffix
+        self.slider.valueChanged.connect(self._on_value)
+
+    def _on_value(self, v):
+        self.label.setText(f"{v}{self.suffix}")
+        self.valueChanged.emit(v)
 
     def value(self) -> int:
         return self.slider.value()
@@ -162,383 +94,631 @@ class SliderRow(QWidget):
         self.slider.setValue(v)
 
 
+class ColorSwatch(QWidget):
+    """可点击的纯色块（用 QWidget 保证 background 生效）。"""
+    clicked = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._color = "#FFFFFF"
+        self.setFixedSize(46, 30)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        self.clicked.emit()
+
+    def paintEvent(self, event):
+        from PyQt6.QtGui import QPainter, QPen
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(QColor(self._color))
+        p.setPen(QPen(QColor("#8A8F9E"), 1))
+        p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 5, 5)
+        p.end()
+
+
+class ColorField(QWidget):
+    """颜色块按钮 + HEX 输入框。"""
+    colorChanged = pyqtSignal(str)
+
+    def __init__(self, color: str, parent=None):
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        self.swatch = ColorSwatch(self)
+        self.swatch.clicked.connect(self._pick)
+        self.hexlabel = LineEdit(self)
+        self.hexlabel.setText(color)
+        self.hexlabel.setFixedWidth(110)
+        self.hexlabel.textChanged.connect(self._on_text)
+        lay.addWidget(self.swatch)
+        lay.addWidget(self.hexlabel)
+        lay.addStretch(1)
+        self._color = color
+        self.set_color(color)
+
+    def _on_text(self, text):
+        c = QColor(text.strip())
+        if c.isValid() and c.name() != self._color:
+            self._color = c.name()
+            self._paint()
+            self.colorChanged.emit(self._color)
+
+    def set_color(self, color: str):
+        self._color = color
+        self.hexlabel.blockSignals(True)
+        self.hexlabel.setText(color)
+        self.hexlabel.blockSignals(False)
+        self._paint()
+
+    def _paint(self):
+        self.swatch._color = self._color
+        self.swatch.update()
+
+    def color(self) -> str:
+        return self._color
+
+    def _pick(self):
+        dlg = ColorDialog(QColor(self._color), "选择颜色", self)
+        if dlg.exec() and dlg.color.isValid():
+            self.set_color(dlg.color.name())
+            self.colorChanged.emit(self._color)
+
+
+class BasePage(QWidget):
+    """所有设置页的基类，提供统一的改动通知。"""
+    TITLE = ""
+    DESC = ""
+
+    def __init__(self, key: str, app: "MainWindow"):
+        super().__init__()
+        self.setObjectName(key)
+        self.app = app
+        self.root = QVBoxLayout(self)
+        self.root.setContentsMargins(36, 30, 36, 30)
+        self.root.setSpacing(22)
+        self.root.addWidget(TitleLabel(self.TITLE, self))
+        self.root.addWidget(CaptionLabel(self.DESC, self))
+
+    def notify(self, *_):
+        self.app.schedule_preview()
+
+    def sync(self):
+        raise NotImplementedError
+
+    def collect(self):
+        raise NotImplementedError
+
+
+class HomePage(BasePage):
+    TITLE = "生成二维码"
+    DESC = "输入内容，实时预览，一键导出。所有处理都在本机完成。"
+
+    def __init__(self, app):
+        super().__init__("homePage", app)
+        card = SettingCard("二维码内容")
+        self.content = PlainTextEdit(self)
+        self.content.setPlaceholderText("输入文字、网址或任意内容，例如 https://example.com")
+        self.content.setFixedHeight(96)
+        self.content.textChanged.connect(self.notify)
+        card.add(self.content)
+        self.ec = ComboBox(self)
+        self.ec.addItems(["L · 低（7%）", "M · 中（15%）", "Q · 较高（25%）", "H · 最高（30%）"])
+        self.ec.setCurrentIndex(1)
+        self.ec.currentIndexChanged.connect(self.notify)
+        card.add(FieldRow("纠错级别", self.ec))
+        self.root.addWidget(card)
+
+        pcard = SettingCard("实时预览")
+        pcard.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.preview = QLabel(self)
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setMinimumSize(320, 320)
+        self.preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        pcard.vbox.addWidget(self.preview, 1)
+        act = QHBoxLayout()
+        self.fmt = ComboBox(self)
+        self.fmt.addItems(["PNG 图片", "JPG 图片"])
+        self.scale = SpinBox(self)
+        self.scale.setRange(1, 5)
+        self.scale.setValue(2)
+        self.scale.setPrefix("× ")
+        self.cfg_btn = PushButton(F.SETTING, "配置", self)
+        self.cfg_btn.clicked.connect(self._config_menu)
+        self.export_btn = PrimaryPushButton(F.SAVE, "导出图片", self)
+        self.export_btn.clicked.connect(self.app.export_image)
+        act.addWidget(CaptionLabel("格式", self))
+        act.addWidget(self.fmt)
+        act.addWidget(CaptionLabel("倍数", self))
+        act.addWidget(self.scale)
+        act.addStretch(1)
+        act.addWidget(self.cfg_btn)
+        act.addWidget(self.export_btn)
+        pcard.addLayout(act)
+        self.root.addWidget(pcard, 1)
+
+    def _config_menu(self):
+        from qfluentwidgets import RoundMenu, Action
+        menu = RoundMenu(parent=self)
+        menu.addAction(Action(F.SAVE, "保存配置…", self, triggered=self.app.save_config))
+        menu.addAction(Action(F.ADD, "加载配置…", self, triggered=self.app.load_config))
+        menu.addSeparator()
+        menu.addAction(Action(F.DELETE, "重置为默认", self, triggered=self.app.reset_config))
+        menu.exec(self.cfg_btn.mapToGlobal(self.cfg_btn.rect().bottomLeft()))
+
+    def sync(self):
+        c = self.app.cfg
+        self.content.setPlainText(c.content)
+        self.ec.setCurrentIndex(["L", "M", "Q", "H"].index(c.ec_level) if c.ec_level in "LMQH" else 1)
+
+    def collect(self):
+        c = self.app.cfg
+        c.content = self.content.toPlainText()
+        c.ec_level = ["L", "M", "Q", "H"][self.ec.currentIndex()]
+
+
+class StylePage(BasePage):
+    TITLE = "样式"
+    DESC = "调整模块形状、定位点与圆角，打造独一无二的二维码。"
+
+    def __init__(self, app):
+        super().__init__("stylePage", app)
+        card = SettingCard("形状与圆角")
+        self.module = ComboBox(self)
+        self.module.addItems(["圆角", "方形", "圆点", "间隙", "竖条", "横条"])
+        self.module.currentIndexChanged.connect(self.notify)
+        card.add(FieldRow("模块形状", self.module))
+        self.eye = ComboBox(self)
+        self.eye.addItems(["圆角", "方形", "圆形"])
+        self.eye.currentIndexChanged.connect(self.notify)
+        card.add(FieldRow("定位点", self.eye))
+        self.radius = SliderField(0, 100, 50, "%", self)
+        self.radius.valueChanged.connect(self.notify)
+        card.add(FieldRow("圆角大小", self.radius))
+        self.root.addWidget(card)
+
+        card2 = SettingCard("尺寸")
+        self.box = SpinBox(self)
+        self.box.setRange(4, 40)
+        self.box.setValue(12)
+        self.box.valueChanged.connect(self.notify)
+        card2.add(FieldRow("模块像素", self.box))
+        self.border = SpinBox(self)
+        self.border.setRange(0, 12)
+        self.border.setValue(4)
+        self.border.valueChanged.connect(self.notify)
+        card2.add(FieldRow("静默边距", self.border))
+        self.root.addWidget(card2)
+        self.root.addStretch(1)
+
+    def sync(self):
+        c = self.app.cfg
+        self.module.setCurrentIndex(MODULE_STYLES.index(c.module_style) if c.module_style in MODULE_STYLES else 0)
+        self.eye.setCurrentIndex(EYE_STYLES.index(c.eye_style) if c.eye_style in EYE_STYLES else 0)
+        self.radius.setValue(int(c.corner_radius * 100))
+        self.box.setValue(c.box_size)
+        self.border.setValue(c.border)
+
+    def collect(self):
+        c = self.app.cfg
+        c.module_style = MODULE_STYLES[self.module.currentIndex()]
+        c.eye_style = EYE_STYLES[self.eye.currentIndex()]
+        c.corner_radius = self.radius.value() / 100
+        c.box_size = self.box.value()
+        c.border = self.border.value()
+
+
+class ColorPage(BasePage):
+    TITLE = "颜色"
+    DESC = "自由搭配前景、背景与渐变色。"
+
+    def __init__(self, app):
+        super().__init__("colorPage", app)
+        card = SettingCard("基础配色")
+        self.fg = ColorField("#1A1A2E", self)
+        self.fg.colorChanged.connect(self.notify)
+        card.add(FieldRow("前景色", self.fg))
+        self.bg = ColorField("#FFFFFF", self)
+        self.bg.colorChanged.connect(self.notify)
+        card.add(FieldRow("背景色", self.bg))
+        self.root.addWidget(card)
+
+        card2 = SettingCard("渐变")
+        self.gradient = CheckBox("启用前景渐变", self)
+        self.gradient.toggled.connect(self.notify)
+        card2.add(self.gradient)
+        self.gcolor = ColorField("#4361EE", self)
+        self.gcolor.colorChanged.connect(self.notify)
+        card2.add(FieldRow("渐变终点", self.gcolor))
+        self.gdir = ComboBox(self)
+        self.gdir.addItems(["斜向", "水平", "垂直", "径向"])
+        self.gdir.currentIndexChanged.connect(self.notify)
+        card2.add(FieldRow("渐变方向", self.gdir))
+        self.transparent = CheckBox("透明背景（导出 PNG 时生效）", self)
+        self.transparent.toggled.connect(self.notify)
+        card2.add(self.transparent)
+        self.root.addWidget(card2)
+        self.root.addStretch(1)
+
+    def sync(self):
+        c = self.app.cfg
+        self.fg.set_color(c.fg_color)
+        self.bg.set_color(c.bg_color)
+        self.gradient.setChecked(c.gradient)
+        self.gcolor.set_color(c.gradient_color)
+        self.gdir.setCurrentIndex(GRADIENT_DIRECTIONS.index(c.gradient_direction) if c.gradient_direction in GRADIENT_DIRECTIONS else 0)
+        self.transparent.setChecked(c.transparent_bg)
+
+    def collect(self):
+        c = self.app.cfg
+        c.fg_color = self.fg.color()
+        c.bg_color = self.bg.color()
+        c.gradient = self.gradient.isChecked()
+        c.gradient_color = self.gcolor.color()
+        c.gradient_direction = GRADIENT_DIRECTIONS[self.gdir.currentIndex()]
+        c.transparent_bg = self.transparent.isChecked()
+
+
+class LogoPage(BasePage):
+    TITLE = "Logo"
+    DESC = "在二维码中央放置你的品牌 Logo。"
+
+    def __init__(self, app):
+        super().__init__("logoPage", app)
+        self.path = ""
+        card = SettingCard("Logo 图片")
+        row = QHBoxLayout()
+        self.path_label = CaptionLabel("未选择图片", self)
+        pick = PushButton(F.FOLDER, "选择图片", self)
+        pick.clicked.connect(self._pick)
+        clear = PushButton(F.DELETE, "清除", self)
+        clear.clicked.connect(self._clear)
+        row.addWidget(self.path_label, 1)
+        row.addWidget(pick)
+        row.addWidget(clear)
+        card.addLayout(row)
+        self.logo_bg = CheckBox("Logo 白色圆角底", self)
+        self.logo_bg.setChecked(True)
+        self.logo_bg.toggled.connect(self.notify)
+        card.add(self.logo_bg)
+        self.scale = SliderField(8, 40, 20, "%", self)
+        self.scale.valueChanged.connect(self.notify)
+        card.add(FieldRow("Logo 大小", self.scale))
+        self.root.addWidget(card)
+        self.root.addStretch(1)
+
+    def _pick(self):
+        path, _ = QFileDialog.getOpenFileName(self, "选择 Logo 图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp)")
+        if path:
+            self.path = path
+            self.path_label.setText(os.path.basename(path))
+            self.notify()
+
+    def _clear(self):
+        self.path = ""
+        self.path_label.setText("未选择图片")
+        self.notify()
+
+    def sync(self):
+        c = self.app.cfg
+        self.path = c.logo_path
+        self.path_label.setText(os.path.basename(c.logo_path) if c.logo_path else "未选择图片")
+        self.logo_bg.setChecked(c.logo_bg)
+        self.scale.setValue(int(c.logo_scale * 100))
+
+    def collect(self):
+        c = self.app.cfg
+        c.logo_path = self.path
+        c.logo_bg = self.logo_bg.isChecked()
+        c.logo_scale = self.scale.value() / 100
+
+
+class TextPage(BasePage):
+    TITLE = "说明文字"
+    DESC = "在二维码上方或下方添加一段说明文字。"
+
+    def __init__(self, app):
+        super().__init__("textPage", app)
+        self.fontpath = ""
+        card = SettingCard("文字内容")
+        self.caption = PlainTextEdit(self)
+        self.caption.setPlaceholderText("输入说明文字，支持换行")
+        self.caption.setFixedHeight(80)
+        self.caption.textChanged.connect(self.notify)
+        card.add(self.caption)
+        self.root.addWidget(card)
+
+        card2 = SettingCard("文字样式")
+        self.color = ColorField("#1A1A2E", self)
+        self.color.colorChanged.connect(self.notify)
+        card2.add(FieldRow("文字颜色", self.color))
+        self.size = SpinBox(self)
+        self.size.setRange(10, 80)
+        self.size.setValue(26)
+        self.size.valueChanged.connect(self.notify)
+        card2.add(FieldRow("字号", self.size))
+        self.pos = ComboBox(self)
+        self.pos.addItems(["下方", "上方"])
+        self.pos.currentIndexChanged.connect(self.notify)
+        card2.add(FieldRow("位置", self.pos))
+        self.bold = CheckBox("加粗", self)
+        self.bold.toggled.connect(self.notify)
+        card2.add(self.bold)
+        frow = QHBoxLayout()
+        self.font_label = CaptionLabel("系统默认字体", self)
+        pick = PushButton(F.FONT, "选择字体", self)
+        pick.clicked.connect(self._pickfont)
+        frow.addWidget(self.font_label, 1)
+        frow.addWidget(pick)
+        card2.addLayout(frow)
+        self.root.addWidget(card2)
+        self.root.addStretch(1)
+
+    def _pickfont(self):
+        path, _ = QFileDialog.getOpenFileName(self, "选择字体文件", "", "字体 (*.ttf *.ttc *.otf)")
+        if path:
+            self.fontpath = path
+            self.font_label.setText(os.path.basename(path))
+            self.notify()
+
+    def sync(self):
+        c = self.app.cfg
+        self.caption.setPlainText(c.caption)
+        self.color.set_color(c.caption_color)
+        self.size.setValue(c.caption_font_size)
+        self.pos.setCurrentIndex(1 if c.caption_position == "top" else 0)
+        self.bold.setChecked(c.caption_bold)
+        self.fontpath = c.caption_font_path
+        self.font_label.setText(os.path.basename(c.caption_font_path) if c.caption_font_path else "系统默认字体")
+
+    def collect(self):
+        c = self.app.cfg
+        c.caption = self.caption.toPlainText()
+        c.caption_color = self.color.color()
+        c.caption_font_size = self.size.value()
+        c.caption_position = "top" if self.pos.currentIndex() == 1 else "bottom"
+        c.caption_bold = self.bold.isChecked()
+        c.caption_font_path = self.fontpath
+
+
+class BackgroundPage(BasePage):
+    TITLE = "背景图片"
+    DESC = "用一张图片作为二维码背景，可调节模糊与明暗。"
+
+    def __init__(self, app):
+        super().__init__("backgroundPage", app)
+        self.path = ""
+        card = SettingCard("背景图片")
+        row = QHBoxLayout()
+        self.path_label = CaptionLabel("未选择图片", self)
+        pick = PushButton(F.FOLDER, "选择图片", self)
+        pick.clicked.connect(self._pick)
+        clear = PushButton(F.DELETE, "清除", self)
+        clear.clicked.connect(self._clear)
+        row.addWidget(self.path_label, 1)
+        row.addWidget(pick)
+        row.addWidget(clear)
+        card.addLayout(row)
+        self.blur = SliderField(0, 20, 0, "px", self)
+        self.blur.valueChanged.connect(self.notify)
+        card.add(FieldRow("模糊", self.blur))
+        self.opacity = SliderField(10, 100, 100, "%", self)
+        self.opacity.valueChanged.connect(self.notify)
+        card.add(FieldRow("不透明度", self.opacity))
+        self.dim = SliderField(0, 80, 0, "%", self)
+        self.dim.valueChanged.connect(self.notify)
+        card.add(FieldRow("压暗", self.dim))
+        self.root.addWidget(card)
+        self.root.addStretch(1)
+
+    def _pick(self):
+        path, _ = QFileDialog.getOpenFileName(self, "选择背景图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp)")
+        if path:
+            self.path = path
+            self.path_label.setText(os.path.basename(path))
+            self.notify()
+
+    def _clear(self):
+        self.path = ""
+        self.path_label.setText("未选择图片")
+        self.notify()
+
+    def sync(self):
+        c = self.app.cfg
+        self.path = c.bg_image_path
+        self.path_label.setText(os.path.basename(c.bg_image_path) if c.bg_image_path else "未选择图片")
+        self.blur.setValue(int(c.bg_image_blur))
+        self.opacity.setValue(int(c.bg_image_opacity * 100))
+        self.dim.setValue(int(c.bg_image_dim * 100))
+
+    def collect(self):
+        c = self.app.cfg
+        c.bg_image_path = self.path
+        c.bg_image_blur = float(self.blur.value())
+        c.bg_image_opacity = self.opacity.value() / 100
+        c.bg_image_dim = self.dim.value() / 100
+
+
+class AboutPage(BasePage):
+    TITLE = "关于"
+    DESC = "二维码工坊 · 完全离线的个性化二维码生成工具。"
+
+    def __init__(self, app):
+        super().__init__("aboutPage", app)
+        card = SettingCard("应用信息")
+        card.add(BodyLabel("版本 1.0.0", self))
+        card.add(CaptionLabel("基于 PyQt6 + PyQt6-Fluent-Widgets 构建", self))
+        card.add(CaptionLabel("二维码渲染由 qrcode + Pillow 完成，全程本地处理。", self))
+        self.root.addWidget(card)
+        tc = SettingCard("主题")
+        self.theme_combo = ComboBox(self)
+        self.theme_combo.addItems(["跟随系统", "浅色", "深色"])
+        self.theme_combo.currentIndexChanged.connect(self._on_theme)
+        tc.add(FieldRow("外观", self.theme_combo))
+        self.root.addWidget(tc)
+        self.root.addStretch(1)
+
+    def _on_theme(self, idx):
+        self.app.set_theme_mode(["auto", "light", "dark"][idx])
+
+    def sync(self):
+        self.theme_combo.setCurrentIndex(["auto", "light", "dark"].index(self.app.theme_mode))
+
+    def collect(self):
+        pass
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        # 先固定浅色主题再构建控件，避免 AUTO 模式在控件创建后才切换导致文字色不刷新
+        setTheme(Theme.LIGHT)
+        self._apply_palette(False)
         self.cfg = QRConfig(content="https://example.com")
-        self.dark = False
+        self.theme_mode = "light"
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
-        self._preview_timer.setInterval(220)
+        self._preview_timer.setInterval(200)
         self._preview_timer.timeout.connect(self._do_preview)
         self._last_pixmap = None
 
         self.setWindowTitle(APP_TITLE)
-        self.setMinimumSize(1080, 740)
-        self.resize(1240, 820)
-        self._build_ui()
-        self.apply_theme()
-        self._sync_from_config()
+        self.resize(1280, 860)
+        self.setMinimumSize(1040, 700)
+        self.initNavigation()
+        self._sync_all()
         self._do_preview()
 
-    # ---------- UI 构建 ----------
-    def _build_ui(self):
+    def initNavigation(self):
+        self.home = HomePage(self)
+        self.style = StylePage(self)
+        self.color = ColorPage(self)
+        self.logo = LogoPage(self)
+        self.text = TextPage(self)
+        self.background = BackgroundPage(self)
+        self.about = AboutPage(self)
+        self.pages = [self.home, self.style, self.color, self.logo, self.text, self.background, self.about]
+        self._routes = ["home", "style", "color", "logo", "text", "background", "about"]
+
         central = QWidget()
-        central.setObjectName("central")
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(14, 14, 14, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
         # 顶部标题栏
-        header = QFrame()
+        header = QWidget()
         header.setObjectName("header")
-        header.setFixedHeight(74)
-        hl = QHBoxLayout(header)
-        hl.setContentsMargins(22, 0, 22, 0)
-        title_box = QVBoxLayout()
-        t = QLabel(APP_TITLE)
-        t.setObjectName("headerTitle")
-        sub = QLabel("完全离线 · 本地渲染 · 支持样式 / 颜色 / Logo / 文字 / 背景")
-        sub.setObjectName("headerSub")
-        title_box.addWidget(t)
-        title_box.addWidget(sub)
-        hl.addLayout(title_box, 1)
-        self.theme_btn = QPushButton("🌙 深色")
-        self.theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.theme_btn.clicked.connect(self.toggle_theme)
-        hl.addWidget(self.theme_btn)
+        header.setFixedHeight(64)
+        hlay = QHBoxLayout(header)
+        hlay.setContentsMargins(32, 0, 32, 0)
+        hlay.addWidget(TitleLabel("二维码工坊", self))
+        hlay.addWidget(CaptionLabel("  ·  完全离线的个性化二维码工具", self))
+        hlay.addStretch(1)
+        self.theme_btn = PushButton(F.BRIGHTNESS, "切换主题", self)
+        self.theme_btn.clicked.connect(self._cycle_theme)
+        hlay.addWidget(self.theme_btn)
         root.addWidget(header)
 
-        # 主体：左设置 右预览
-        body = QHBoxLayout()
-        body.setSpacing(14)
-        root.addLayout(body, 1)
+        # 顶部 Fluent Pivot 导航
+        self.pivot = Pivot(self)
+        self.pivot.setObjectName("navPivot")
+        for key, page, icon, text in (
+            ("home", self.home, F.HOME, "首页"),
+            ("style", self.style, F.BRUSH, "样式"),
+            ("color", self.color, F.PALETTE, "颜色"),
+            ("logo", self.logo, F.IOT, "Logo"),
+            ("text", self.text, F.FONT, "文字"),
+            ("background", self.background, F.SEARCH, "背景"),
+            ("about", self.about, F.INFO, "关于"),
+        ):
+            self.pivot.addItem(key, text, icon=icon)
+        root.addWidget(self.pivot)
 
-        left = QScrollArea()
-        left.setObjectName("panel")
-        left.setWidgetResizable(True)
-        left.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.panel_holder = QWidget()
-        self.panel_layout = QVBoxLayout(self.panel_holder)
-        self.panel_layout.setContentsMargins(2, 2, 8, 2)
-        self.panel_layout.setSpacing(12)
-        left.setWidget(self.panel_holder)
-        left.setMinimumWidth(410)
-        left.setMaximumWidth(470)
-        body.addWidget(left)
+        self.stack = QStackedWidget(self)
+        self.stack.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        for page in self.pages:
+            self.stack.addWidget(page)
+        self.pivot.currentItemChanged.connect(self._on_route)
+        root.addWidget(self.stack, 1)
 
-        self._build_panels()
+    def _on_route(self, key):
+        if key in self._routes:
+            self.stack.setCurrentIndex(self._routes.index(key))
 
-        # 右侧预览
-        right = QVBoxLayout()
-        right.setSpacing(12)
-        preview_card = QFrame()
-        preview_card.setObjectName("previewCard")
-        pc = QVBoxLayout(preview_card)
-        pc.setContentsMargins(16, 16, 16, 16)
-        pc.setSpacing(12)
-        ph = QHBoxLayout()
-        lbl = QLabel("实时预览")
-        lbl.setObjectName("previewTitle")
-        ph.addWidget(lbl, 1)
-        self.status = QLabel("● 已就绪")
-        self.status.setObjectName("statusOk")
-        ph.addWidget(self.status)
-        pc.addLayout(ph)
-        self.preview = QLabel()
-        self.preview.setObjectName("previewLabel")
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumSize(360, 360)
-        self.preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.preview.setScaledContents(False)
-        pc.addWidget(self.preview, 1)
-        right.addWidget(preview_card, 1)
+    def _cycle_theme(self):
+        order = ["auto", "light", "dark"]
+        nxt = order[(order.index(self.theme_mode) + 1) % 3]
+        self.set_theme_mode(nxt)
+        if hasattr(self, "about"):
+            self.about.theme_combo.setCurrentIndex(order.index(nxt))
 
-        export_row = QHBoxLayout()
-        self.fmt = QComboBox()
-        self.fmt.addItems(["PNG", "JPG"])
-        self.scale_spin = QSpinBox()
-        self.scale_spin.setRange(1, 5)
-        self.scale_spin.setValue(1)
-        self.scale_spin.setPrefix("× ")
-        self.scale_spin.setToolTip("导出放大倍数")
-        self.save_btn = QPushButton("💾  导出图片")
-        self.save_btn.setProperty("class", "primary")
-        self.save_btn.clicked.connect(self.export_image)
-        self.cfg_btn = QPushButton("配置")
-        self.cfg_btn.clicked.connect(self._config_menu)
-        export_row.addWidget(QLabel("格式"))
-        export_row.addWidget(self.fmt)
-        export_row.addWidget(QLabel("倍数"))
-        export_row.addWidget(self.scale_spin)
-        export_row.addWidget(self.cfg_btn)
-        export_row.addWidget(self.save_btn, 1)
-        right.addLayout(export_row)
-        body.addLayout(right, 1)
+    def _collect_all(self):
+        for page in self.pages:
+            page.collect()
+        return self.cfg
 
-    def _card(self, title: str, accent: str) -> QVBoxLayout:
-        frame = QFrame()
-        frame.setProperty("class", "card")
-        outer = QVBoxLayout(frame)
-        outer.setContentsMargins(14, 12, 14, 14)
-        outer.setSpacing(9)
-        t = QLabel(f"<span style='color:{accent};'>▍</span> {title}")
-        t.setObjectName("cardTitle")
-        outer.addWidget(t)
-        inner = QVBoxLayout()
-        inner.setSpacing(8)
-        outer.addLayout(inner)
-        self.panel_layout.addWidget(frame)
-        return inner
+    def _sync_all(self):
+        for page in self.pages:
+            page.sync()
 
-    def _field_row(self, layout, label: str, widget):
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        lb = QLabel(label)
-        lb.setObjectName("field")
-        lb.setFixedWidth(78)
-        row.addWidget(lb)
-        row.addWidget(widget, 1)
-        layout.addLayout(row)
-        return row
-
-    def _build_panels(self):
-        # 基本设置
-        g = self._card("基本设置", "#4361EE")
-        self.content = QPlainTextEdit()
-        self.content.setPlaceholderText("输入文字、网址或任意内容…")
-        self.content.setFixedHeight(72)
-        g.addWidget(self.content)
-        self.ec = QComboBox()
-        self.ec.addItems(["L（7%）", "M（15%）", "Q（25%）", "H（30%）"])
-        self.ec.setCurrentIndex(1)
-        self._field_row(g, "纠错级别", self.ec)
-        self.box = QSpinBox(); self.box.setRange(4, 40); self.box.setValue(12)
-        self._field_row(g, "模块像素", self.box)
-        self.border = QSpinBox(); self.border.setRange(0, 12); self.border.setValue(4)
-        self._field_row(g, "静默边距", self.border)
-
-        # 样式
-        g = self._card("样式", "#7B2FBF")
-        self.module_style = QComboBox()
-        self.module_style.addItems(["圆角", "方形", "圆点", "间隙", "竖条", "横条"])
-        self._field_row(g, "模块形状", self.module_style)
-        self.eye_style = QComboBox()
-        self.eye_style.addItems(["圆角", "方形", "圆形"])
-        self._field_row(g, "定位点", self.eye_style)
-        self.radius = SliderRow(0, 100, 50, "%")
-        self._field_row(g, "圆角大小", self.radius)
-
-        # 颜色
-        g = self._card("颜色", "#E64980")
-        self.fg = ColorButton("#1A1A2E")
-        self._field_row(g, "前景色", self.fg)
-        self.bg = ColorButton("#FFFFFF")
-        self._field_row(g, "背景色", self.bg)
-        self.gradient = QCheckBox("启用前景渐变")
-        g.addWidget(self.gradient)
-        self.grad_color = ColorButton("#4361EE")
-        self._field_row(g, "渐变终点", self.grad_color)
-        self.grad_dir = QComboBox()
-        self.grad_dir.addItems(["斜向", "水平", "垂直", "径向"])
-        self._field_row(g, "渐变方向", self.grad_dir)
-        self.transparent = QCheckBox("透明背景（导出 PNG 生效）")
-        g.addWidget(self.transparent)
-
-        # Logo
-        g = self._card("Logo", "#F08C00")
-        logo_row = QHBoxLayout()
-        self.logo_path = QLabel("未选择")
-        self.logo_path.setObjectName("hint")
-        pick_logo = QPushButton("选择图片")
-        pick_logo.clicked.connect(self.pick_logo)
-        clear_logo = QPushButton("清除")
-        clear_logo.clicked.connect(lambda: (setattr(self, "_logo", ""), self.logo_path.setText("未选择"), self.schedule_preview()))
-        logo_row.addWidget(self.logo_path, 1)
-        logo_row.addWidget(pick_logo)
-        logo_row.addWidget(clear_logo)
-        g.addLayout(logo_row)
-        self._logo = ""
-        self.logo_scale = SliderRow(8, 40, 20, "%")
-        self._field_row(g, "Logo 大小", self.logo_scale)
-        self.logo_bg = QCheckBox("Logo 白色圆角底")
-        self.logo_bg.setChecked(True)
-        g.addWidget(self.logo_bg)
-
-        # 文字
-        g = self._card("说明文字", "#0CA678")
-        self.caption = QPlainTextEdit()
-        self.caption.setPlaceholderText("二维码下方的文字（支持换行）")
-        self.caption.setFixedHeight(52)
-        g.addWidget(self.caption)
-        self.caption_color = ColorButton("#1A1A2E")
-        self._field_row(g, "文字颜色", self.caption_color)
-        self.caption_size = QSpinBox(); self.caption_size.setRange(10, 80); self.caption_size.setValue(26)
-        self._field_row(g, "字号", self.caption_size)
-        self.caption_pos = QComboBox(); self.caption_pos.addItems(["下方", "上方"])
-        self._field_row(g, "位置", self.caption_pos)
-        self.caption_bold = QCheckBox("加粗")
-        g.addWidget(self.caption_bold)
-        font_row = QHBoxLayout()
-        self.font_path = QLabel("系统默认字体")
-        self.font_path.setObjectName("hint")
-        pick_font = QPushButton("字体")
-        pick_font.clicked.connect(self.pick_font)
-        font_row.addWidget(self.font_path, 1)
-        font_row.addWidget(pick_font)
-        g.addLayout(font_row)
-        self._font = ""
-
-        # 背景图
-        g = self._card("背景图片", "#495057")
-        bg_row = QHBoxLayout()
-        self.bgimg_path = QLabel("未选择")
-        self.bgimg_path.setObjectName("hint")
-        pick_bg = QPushButton("选择图片")
-        pick_bg.clicked.connect(self.pick_bg)
-        clear_bg = QPushButton("清除")
-        clear_bg.clicked.connect(lambda: (setattr(self, "_bgimg", ""), self.bgimg_path.setText("未选择"), self.schedule_preview()))
-        bg_row.addWidget(self.bgimg_path, 1)
-        bg_row.addWidget(pick_bg)
-        bg_row.addWidget(clear_bg)
-        g.addLayout(bg_row)
-        self._bgimg = ""
-        self.bg_blur = SliderRow(0, 20, 0, "px")
-        self._field_row(g, "模糊", self.bg_blur)
-        self.bg_opacity = SliderRow(10, 100, 100, "%")
-        self._field_row(g, "不透明度", self.bg_opacity)
-        self.bg_dim = SliderRow(0, 80, 0, "%")
-        self._field_row(g, "压暗", self.bg_dim)
-
-        # 全局连线：任何改动都触发预览
-        for w in (self.content,):
-            w.textChanged.connect(self.schedule_preview)
-        combos = (self.ec, self.module_style, self.eye_style, self.grad_dir, self.caption_pos)
-        for w in combos:
-            w.currentIndexChanged.connect(self.schedule_preview)
-        spins = (self.box, self.border, self.caption_size,)
-        for w in spins:
-            w.valueChanged.connect(self.schedule_preview)
-        for w in (self.fg, self.bg, self.grad_color, self.caption_color):
-            w.colorChanged.connect(self.schedule_preview)
-        for w in (self.gradient, self.transparent, self.logo_bg, self.caption_bold):
-            w.stateChanged.connect(self.schedule_preview)
-        for w in (self.radius, self.logo_scale, self.bg_blur, self.bg_opacity, self.bg_dim):
-            w.slider.valueChanged.connect(self.schedule_preview)
-
-    # ---------- 交互 ----------
     def schedule_preview(self, *_):
         self._preview_timer.start()
 
-    def _collect_config(self) -> QRConfig:
-        self.cfg.content = self.content.toPlainText()
-        self.cfg.ec_level = ["L", "M", "Q", "H"][self.ec.currentIndex()]
-        self.cfg.box_size = self.box.value()
-        self.cfg.border = self.border.value()
-        self.cfg.module_style = MODULE_STYLES[self.module_style.currentIndex()]
-        self.cfg.eye_style = EYE_STYLES[self.eye_style.currentIndex()]
-        self.cfg.corner_radius = self.radius.value() / 100
-        self.cfg.fg_color = self.fg.color()
-        self.cfg.bg_color = self.bg.color()
-        self.cfg.gradient = self.gradient.isChecked()
-        self.cfg.gradient_color = self.grad_color.color()
-        self.cfg.gradient_direction = GRADIENT_DIRECTIONS[self.grad_dir.currentIndex()]
-        self.cfg.transparent_bg = self.transparent.isChecked()
-        self.cfg.logo_path = self._logo
-        self.cfg.logo_scale = self.logo_scale.value() / 100
-        self.cfg.logo_bg = self.logo_bg.isChecked()
-        self.cfg.caption = self.caption.toPlainText()
-        self.cfg.caption_color = self.caption_color.color()
-        self.cfg.caption_font_size = self.caption_size.value()
-        self.cfg.caption_position = "top" if self.caption_pos.currentIndex() == 1 else "bottom"
-        self.cfg.caption_bold = self.caption_bold.isChecked()
-        self.cfg.caption_font_path = self._font
-        self.cfg.bg_image_path = self._bgimg
-        self.cfg.bg_image_blur = float(self.bg_blur.value())
-        self.cfg.bg_image_opacity = self.bg_opacity.value() / 100
-        self.cfg.bg_image_dim = self.bg_dim.value() / 100
-        return self.cfg
-
     def _do_preview(self):
         try:
-            cfg = self._collect_config()
+            cfg = self._collect_all()
             img = render_qr(cfg).convert("RGBA")
             data = img.tobytes("raw", "RGBA")
             qimg = QImage(data, img.width, img.height, img.width * 4,
                           QImage.Format.Format_RGBA8888)
             pix = QPixmap.fromImage(qimg)
-            avail = self.preview.size()
-            target = pix.scaled(max(1, avail.width() - 8), max(1, avail.height() - 8),
+            avail = self.home.preview.size()
+            # 用较短边作为正方形上限，避免超宽 label 下图片贴底被裁
+            side = max(1, min(avail.width(), avail.height()) - 48)
+            target = pix.scaled(side, side,
                                 Qt.AspectRatioMode.KeepAspectRatio,
                                 Qt.TransformationMode.SmoothTransformation)
             self._last_pixmap = target
-            self.preview.setPixmap(target)
-            self.status.setText("● 预览已更新")
+            self.home.preview.setPixmap(target)
         except Exception as e:
-            self.status.setText(f"● 生成失败：{e}")
+            InfoBar.error("生成失败", str(e), parent=self, duration=3000,
+                          position=InfoBarPosition.TOP)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._last_pixmap is not None:
             self._do_preview()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        # show 后控件尺寸才最终确定，延迟一帧重绘预览，避免首次显示被裁切
+        QTimer.singleShot(0, self._do_preview)
+
     def export_image(self):
-        cfg = self._collect_config()
-        cfg.export_scale = self.scale_spin.value()
-        ext = "png" if self.fmt.currentIndex() == 0 else "jpg"
-        path, _ = QFileDialog.getSaveFileName(
-            self, "保存二维码", f"qrcode.{ext}",
-            f"{ext.upper()} 图片 (*.{ext})"
-        )
+        cfg = self._collect_all()
+        cfg.export_scale = self.home.scale.value()
+        ext = "png" if self.home.fmt.currentIndex() == 0 else "jpg"
+        path, _ = QFileDialog.getSaveFileName(self, "保存二维码", f"二维码.{ext}",
+                                              f"{ext.upper()} 图片 (*.{ext})")
         if not path:
             return
         try:
             save_qr(cfg, path)
-            self.status.setText(f"● 已导出：{os.path.basename(path)}")
+            InfoBar.success("导出成功", os.path.basename(path), parent=self, duration=2500,
+                            position=InfoBarPosition.TOP)
         except Exception as e:
-            QMessageBox.warning(self, "导出失败", str(e))
-
-    def pick_logo(self):
-        path, _ = QFileDialog.getOpenFileName(self, "选择 Logo 图片", "",
-                                              "图片 (*.png *.jpg *.jpeg *.bmp *.webp)")
-        if path:
-            self._logo = path
-            self.logo_path.setText(os.path.basename(path))
-            self.schedule_preview()
-
-    def pick_bg(self):
-        path, _ = QFileDialog.getOpenFileName(self, "选择背景图片", "",
-                                              "图片 (*.png *.jpg *.jpeg *.bmp *.webp)")
-        if path:
-            self._bgimg = path
-            self.bgimg_path.setText(os.path.basename(path))
-            self.schedule_preview()
-
-    def pick_font(self):
-        path, _ = QFileDialog.getOpenFileName(self, "选择字体文件", "",
-                                              "字体 (*.ttf *.ttc *.otf)")
-        if path:
-            self._font = path
-            self.font_path.setText(os.path.basename(path))
-            self.schedule_preview()
-
-    def _config_menu(self):
-        from PyQt6.QtWidgets import QMenu
-        menu = QMenu(self)
-        menu.addAction("保存配置…", self.save_config)
-        menu.addAction("加载配置…", self.load_config)
-        menu.addSeparator()
-        menu.addAction("重置为默认", self.reset_config)
-        menu.exec(self.cfg_btn.mapToGlobal(self.cfg_btn.rect().bottomLeft()))
+            InfoBar.error("导出失败", str(e), parent=self, duration=3000,
+                          position=InfoBarPosition.TOP)
 
     def save_config(self):
-        path, _ = QFileDialog.getSaveFileName(self, "保存配置", "qr-config.json", "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "保存配置", "二维码配置.json", "JSON (*.json)")
         if not path:
             return
         with open(path, "w", encoding="utf-8") as f:
-            json.dump(self._collect_config().to_dict(), f, ensure_ascii=False, indent=2)
-        self.status.setText("● 配置已保存")
+            json.dump(self._collect_all().to_dict(), f, ensure_ascii=False, indent=2)
+        InfoBar.success("已保存", "配置已保存到文件", parent=self, duration=2000)
 
     def load_config(self):
         path, _ = QFileDialog.getOpenFileName(self, "加载配置", "", "JSON (*.json)")
@@ -547,69 +727,54 @@ class MainWindow(QMainWindow):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            cfg = QRConfig.from_dict(data)
-            self.cfg = cfg
-            self._sync_from_config()
+            self.cfg = QRConfig.from_dict(data)
+            self._sync_all()
             self._do_preview()
-            self.status.setText("● 配置已加载")
+            InfoBar.success("已加载", "配置已从文件载入", parent=self, duration=2000)
         except Exception as e:
-            QMessageBox.warning(self, "加载失败", str(e))
+            InfoBar.error("加载失败", str(e), parent=self, duration=3000)
 
     def reset_config(self):
         self.cfg = QRConfig()
-        self._sync_from_config()
+        self._sync_all()
         self._do_preview()
 
-    def _sync_from_config(self):
-        c = self.cfg
-        self.content.setPlainText(c.content)
-        self.ec.setCurrentIndex(["L", "M", "Q", "H"].index(c.ec_level) if c.ec_level in "LMQH" else 1)
-        self.box.setValue(c.box_size)
-        self.border.setValue(c.border)
-        self.module_style.setCurrentIndex(MODULE_STYLES.index(c.module_style) if c.module_style in MODULE_STYLES else 0)
-        self.eye_style.setCurrentIndex(EYE_STYLES.index(c.eye_style) if c.eye_style in EYE_STYLES else 0)
-        self.radius.setValue(int(c.corner_radius * 100))
-        self.fg.set_color(c.fg_color)
-        self.bg.set_color(c.bg_color)
-        self.gradient.setChecked(c.gradient)
-        self.grad_color.set_color(c.gradient_color)
-        self.grad_dir.setCurrentIndex(GRADIENT_DIRECTIONS.index(c.gradient_direction) if c.gradient_direction in GRADIENT_DIRECTIONS else 0)
-        self.transparent.setChecked(c.transparent_bg)
-        self._logo = c.logo_path
-        self.logo_path.setText(os.path.basename(c.logo_path) if c.logo_path else "未选择")
-        self.logo_scale.setValue(int(c.logo_scale * 100))
-        self.logo_bg.setChecked(c.logo_bg)
-        self.caption.setPlainText(c.caption)
-        self.caption_color.set_color(c.caption_color)
-        self.caption_size.setValue(c.caption_font_size)
-        self.caption_pos.setCurrentIndex(1 if c.caption_position == "top" else 0)
-        self.caption_bold.setChecked(c.caption_bold)
-        self._font = c.caption_font_path
-        self.font_path.setText(os.path.basename(c.caption_font_path) if c.caption_font_path else "系统默认字体")
-        self._bgimg = c.bg_image_path
-        self.bgimg_path.setText(os.path.basename(c.bg_image_path) if c.bg_image_path else "未选择")
-        self.bg_blur.setValue(int(c.bg_image_blur))
-        self.bg_opacity.setValue(int(c.bg_image_opacity * 100))
-        self.bg_dim.setValue(int(c.bg_image_dim * 100))
-
-    # ---------- 主题 ----------
-    def apply_theme(self):
+    def _apply_palette(self, dark: bool):
+        """qfluentwidgets 只管理自身控件样式，QWidget 基础调色板需手动同步，
+        否则系统深色 + Fluent 浅色会叠加出「深底黑字」。"""
         app = QApplication.instance()
-        app.setProperty("dark", self.dark)
-        app.setStyleSheet(DARK_QSS if self.dark else LIGHT_QSS)
-        self.theme_btn.setText("☀️ 浅色" if self.dark else "🌙 深色")
+        pal = QPalette()
+        if dark:
+            pal.setColor(QPalette.ColorRole.Window, QColor("#202020"))
+            pal.setColor(QPalette.ColorRole.WindowText, QColor("#F5F5F5"))
+            pal.setColor(QPalette.ColorRole.Base, QColor("#2B2B2B"))
+            pal.setColor(QPalette.ColorRole.Text, QColor("#F5F5F5"))
+        else:
+            pal.setColor(QPalette.ColorRole.Window, QColor("#F3F3F3"))
+            pal.setColor(QPalette.ColorRole.WindowText, QColor("#1A1A1A"))
+            pal.setColor(QPalette.ColorRole.Base, QColor("#FFFFFF"))
+            pal.setColor(QPalette.ColorRole.Text, QColor("#1A1A1A"))
+        pal.setColor(QPalette.ColorRole.Button, pal.color(QPalette.ColorRole.Window))
+        pal.setColor(QPalette.ColorRole.ButtonText, pal.color(QPalette.ColorRole.WindowText))
+        app.setPalette(pal)
 
-    def toggle_theme(self):
-        self.dark = not self.dark
-        self.apply_theme()
-        # 颜色按钮边框随主题刷新
-        for btn in (self.fg, self.bg, self.grad_color, self.caption_color):
-            btn.set_color(btn.color())
+    def set_theme_mode(self, mode: str):
+        self.theme_mode = mode
+        if mode == "auto":
+            setTheme(Theme.AUTO)
+            from qfluentwidgets import isDarkTheme
+            self._apply_palette(isDarkTheme())
+        elif mode == "light":
+            setTheme(Theme.LIGHT)
+            self._apply_palette(False)
+        else:
+            setTheme(Theme.DARK)
+            self._apply_palette(True)
 
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("Offline QR Studio")
+    app.setApplicationName(APP_TITLE)
     window = MainWindow()
     window.show()
     sys.exit(app.exec())
