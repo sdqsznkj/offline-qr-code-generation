@@ -41,6 +41,19 @@ class TestCore(unittest.TestCase):
                 img = render_qr(QRConfig(content="eye", eye_style=style))
                 self.assertGreater(img.width, 0)
 
+    def test_eye_aligned_inside_quiet_zone(self):
+        """定位点须落在静默区内侧，静默区角落不得出现第二套自绘定位点。"""
+        cfg = QRConfig(content="finder", border=4, box_size=10,
+                       module_style="square", eye_style="square",
+                       fg_color="#000000", bg_color="#FFFFFF")
+        img = render_qr(cfg)
+        n = len(build_matrix(cfg))
+        # 静默区两上角应为纯背景
+        self.assertEqual(img.getpixel((2, 2))[:3], (255, 255, 255))
+        self.assertEqual(img.getpixel((n * 10 - 2, 2))[:3], (255, 255, 255))
+        # 真正定位点外圈从 border*box 开始
+        self.assertEqual(img.getpixel((4 * 10 + 2, 4 * 10 + 2))[:3], (0, 0, 0))
+
     def test_gradient(self):
         cfg = QRConfig(content="gradient", gradient=True, gradient_direction="radial")
         self.assertGreater(render_qr(cfg).width, 0)

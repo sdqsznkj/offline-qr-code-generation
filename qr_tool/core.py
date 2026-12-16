@@ -165,12 +165,16 @@ def _draw_module_mask(draw: ImageDraw.ImageDraw, matrix: List[List[bool]], confi
     """把数据模块画到 L 掩码上（255 = 前景）。"""
     n = len(matrix)
     r = config.corner_radius
+    b = config.border
     for y, row in enumerate(matrix):
         for x, dark in enumerate(row):
             if not dark:
                 continue
-            # 定位点区域交给 _draw_eye_mask 处理，避免形状叠加错乱
-            if (x < 7 and y < 7) or (x >= n - 7 and y < 7) or (x < 7 and y >= n - 7):
+            # get_matrix() 含 border 静默区，真正的定位点在静默区之后。
+            # 这三个 7x7 区域交给 _draw_eye_mask 统一绘制，避免与 qrcode 自带定位点叠加成两套。
+            if ((b <= x < b + 7 and b <= y < b + 7) or
+                    (n - b - 7 <= x < n - b and b <= y < b + 7) or
+                    (b <= x < b + 7 and n - b - 7 <= y < n - b)):
                 continue
             px = origin + x * box
             py = origin + y * box
@@ -200,7 +204,9 @@ def _draw_eye_mask(draw: ImageDraw.ImageDraw, matrix: List[List[bool]], config: 
                    origin: int, box: int) -> None:
     """绘制三个定位点（ finder pattern ），支持方形/圆角/圆形。"""
     n = len(matrix)
-    corners = [(0, 0), (n - 7, 0), (0, n - 7)]
+    b = config.border
+    # 定位点位于静默区内侧，坐标必须加上 border 偏移
+    corners = [(b, b), (n - b - 7, b), (b, n - b - 7)]
     style = config.eye_style
     for cx, cy in corners:
         x0 = origin + cx * box

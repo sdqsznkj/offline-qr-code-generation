@@ -14,7 +14,7 @@ import sys
 
 CMD = [
     sys.executable, "-m", "PyInstaller",
-    "--noconfirm", "--clean",
+    "--noconfirm",
     "--onefile", "--windowed",
     "--name", "二维码工坊",
     "--icon", "app.ico",
@@ -23,6 +23,7 @@ CMD = [
     "--collect-all", "qfluentwidgets",
     "--collect-submodules", "darkdetect",
     "--hidden-import", "qr_tool.core",
+    "--hidden-import", "qr_tool.templates",
     "--hidden-import", "qr_tool.ui.main_window",
     "main.py",
 ]
