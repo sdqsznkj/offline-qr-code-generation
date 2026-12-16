@@ -20,6 +20,8 @@ CMD = [
     "--icon", "app.ico",
     "--add-data", "app_icon.png;.",
     "--collect-submodules", "PyQt6",
+    "--collect-all", "qfluentwidgets",
+    "--collect-submodules", "darkdetect",
     "--hidden-import", "qr_tool.core",
     "--hidden-import", "qr_tool.ui.main_window",
     "main.py",
