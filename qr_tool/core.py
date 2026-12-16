@@ -8,10 +8,14 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import math
 import os
-from dataclasses import asdict, dataclass, field
-from typing import List, Optional, Tuple
+import re
+import zipfile
+from dataclasses import asdict, dataclass, field, replace
+from typing import Callable, Dict, List, Optional, Tuple
 
 import qrcode
 from qrcode.constants import ERROR_CORRECT_H, ERROR_CORRECT_L, ERROR_CORRECT_M, ERROR_CORRECT_Q
@@ -378,3 +382,193 @@ def save_qr(config: QRConfig, path: str) -> None:
         bg.paste(img, mask=img.split()[-1])
         img = bg
     img.save(path)
+
+
+# ---------------------------------------------------------------------------
+# 批量导出
+# ---------------------------------------------------------------------------
+
+@dataclass
+class BatchItem:
+    """一条批量任务：内容 + 建议文件名 + 模板名（均可为空，自动生成）。"""
+    content: str
+    name: str = ""
+    template: str = ""
+
+
+def _split_row(line: str, delimiter: str) -> List[str]:
+    """按指定分隔符切一行；delimiter 支持 '\\t' 字面量、逗号、分号、竖线。"""
+    if delimiter in ("\\t", "tab", "\t", "制表符"):
+        parts = line.split("\t")
+    elif delimiter in (",", "逗号"):
+        parts = next(csv.reader([line]))
+    elif delimiter in (";", "分号"):
+        parts = line.split(";")
+    elif delimiter in ("|", "竖线"):
+        parts = line.split("|")
+    else:
+        parts = line.split(delimiter)
+    return [p.strip() for p in parts]
+
+
+def parse_text_lines(text: str, delimiter: str = "auto", name_first: bool = False) -> List[BatchItem]:
+    """从多行文本解析批量任务。
+
+    每行格式：`内容` 或 `内容<分隔符>文件名`。默认第一列是内容、第二列是文件名；
+    name_first=True 时相反。空行忽略。delimiter='auto' 时逐行自动识别 Tab/逗号/分号/竖线。
+    """
+    items: List[BatchItem] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        row_delim = delimiter
+        if delimiter in ("auto", "自动"):
+            row_delim = ("\t" if "\t" in line else "," if "," in line
+                         else ";" if ";" in line else "|" if "|" in line else "\t")
+        parts = _split_row(line, row_delim)
+        content = parts[0]
+        name = parts[1] if len(parts) > 1 else ""
+        template = parts[2] if len(parts) > 2 else ""
+        if name_first and name:
+            content, name = name, content
+        if content:
+            items.append(BatchItem(content=content, name=name, template=template))
+    return items
+
+
+def parse_delimited_file(path: str, delimiter: str = "auto", name_first: bool = False) -> List[BatchItem]:
+    """从 .txt / .csv 文件解析批量任务。
+
+    - .txt：按行调用 parse_text_lines。
+    - .csv：用 csv 模块解析（正确支持引号内逗号），第一列内容、第二列文件名。
+      首行若看起来是表头（含 content/内容/url/name/名称/文件名 等）则自动跳过。
+    """
+    ext = os.path.splitext(path)[1].lower()
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
+        raw = f.read()
+    if ext != ".csv":
+        return parse_text_lines(raw, delimiter=delimiter, name_first=name_first)
+
+    rows = [row for row in csv.reader(io.StringIO(raw)) if any(c.strip() for c in row)]
+    items: List[BatchItem] = []
+    header_words = {"content", "内容", "url", "link", "链接", "name", "名称", "文件名", "filename", "text"}
+    for idx, row in enumerate(rows):
+        cells = [c.strip() for c in row]
+        if idx == 0 and any(c.lower().strip() in header_words for c in cells[:2]):
+            continue
+        content = cells[0] if cells else ""
+        name = cells[1] if len(cells) > 1 else ""
+        template = cells[2] if len(cells) > 2 else ""
+        if name_first and name:
+            content, name = name, content
+        if content:
+            items.append(BatchItem(content=content, name=name, template=template))
+    return items
+
+
+def parse_number_range(start: int, end: int, prefix: str = "", suffix: str = "",
+                       pad: int = 0) -> List[BatchItem]:
+    """从数字区间生成批量任务，如 start=1,end=100,prefix='NO.',pad=4。"""
+    if end < start:
+        start, end = end, start
+    items: List[BatchItem] = []
+    for i in range(start, end + 1):
+        num = str(i).zfill(pad) if pad > 0 else str(i)
+        value = f"{prefix}{num}{suffix}"
+        items.append(BatchItem(content=value, name=value))
+    return items
+
+
+_INVALID_FILENAME = re.compile(r'[\\/:*?"<>|\r\n\t]+')
+
+
+def safe_filename(name: str, fallback: str = "qrcode") -> str:
+    """清洗为跨平台安全文件名（不含扩展名）。"""
+    cleaned = _INVALID_FILENAME.sub("_", str(name))
+    cleaned = re.sub(r"_+", "_", cleaned).strip(" _.")
+    if not cleaned:
+        cleaned = fallback
+    return cleaned[:120]
+
+
+def assign_names(items: List[BatchItem], mode: str = "custom", prefix: str = "qrcode") -> List[str]:
+    """按规则给每条任务分配唯一文件名（不含扩展名）。
+
+    mode: custom(用建议名，缺省回退序号) / index(序号) / content(用内容)。
+    """
+    width = max(3, len(str(len(items))))
+    used: Dict[str, int] = {}
+    result: List[str] = []
+    for i, item in enumerate(items, 1):
+        index = str(i).zfill(width)
+        if mode == "index":
+            stem = index
+        elif mode == "content":
+            stem = safe_filename(item.content, f"{prefix}_{index}")
+        else:  # custom
+            stem = safe_filename(item.name, "") if item.name else ""
+            if not stem:
+                stem = index
+        base = stem
+        if stem in used:
+            used[stem] += 1
+            stem = f"{base}_{used[base]}"
+        else:
+            used[stem] = 1
+        result.append(stem[:120])
+    return result
+
+
+def _image_bytes(config: QRConfig, fmt: str) -> bytes:
+    img = render_qr(config)
+    if fmt.lower() in ("jpg", "jpeg"):
+        bg = Image.new("RGB", img.size, (255, 255, 255))
+        bg.paste(img, mask=img.split()[-1])
+        img = bg
+    buf = io.BytesIO()
+    img.save(buf, format="PNG" if fmt.lower() not in ("jpg", "jpeg") else "JPEG", quality=92)
+    return buf.getvalue()
+
+
+def export_batch_zip(base_config: QRConfig, items: List[BatchItem], out_path: str,
+                     fmt: str = "png", scale: int = 1, name_mode: str = "custom",
+                     name_prefix: str = "qrcode", caption_template: str = "",
+                     template_resolver: Optional[Callable[[str], QRConfig]] = None,
+                     progress: Optional[Callable[[int, int, str], None]] = None) -> Dict[str, object]:
+    """批量渲染并打包为 ZIP。返回 {total, ok, failed:[{index,name,error}]}。
+
+    每条任务默认继承 base_config 的全部样式，只替换 content、caption 与 export_scale。
+    若 item.template 非空且提供 template_resolver，则用该模板的样式覆盖 base_config
+    （文字与放大倍数仍由 caption_template / scale 决定，保证批内文字规则统一）。
+    caption_template 支持占位符 {content} / {name} / {index}；为空时沿用 base_config.caption。
+    """
+    names = assign_names(items, mode=name_mode, prefix=name_prefix)
+    ext = "jpg" if fmt.lower() in ("jpg", "jpeg") else "png"
+    total = len(items)
+    ok = 0
+    failed: List[Dict[str, str]] = []
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for i, (item, stem) in enumerate(zip(items, names), 1):
+            try:
+                style_base = base_config
+                if item.template and template_resolver:
+                    try:
+                        style_base = template_resolver(item.template)
+                    except Exception:
+                        pass  # 模板不存在时静默回退到当前设置
+                caption = base_config.caption
+                if caption_template.strip():
+                    caption = (caption_template.replace("{content}", item.content)
+                               .replace("{name}", stem)
+                               .replace("{index}", str(i)))
+                cfg = replace(style_base, content=item.content, caption=caption,
+                              export_scale=max(1, int(scale)))
+                zf.writestr(f"{stem}.{ext}", _image_bytes(cfg, fmt))
+                ok += 1
+            except Exception as e:
+                failed.append({"index": str(i), "name": stem, "error": str(e)})
+            if progress:
+                progress(i, total, stem)
+    return {"total": total, "ok": ok, "failed": failed}

@@ -6,8 +6,13 @@
 import os
 import tempfile
 import unittest
+import zipfile
 
-from qr_tool.core import QRConfig, build_matrix, render_qr, save_qr
+from qr_tool.core import (
+    QRConfig, BatchItem, assign_names, build_matrix, export_batch_zip,
+    parse_delimited_file, parse_number_range, parse_text_lines,
+    render_qr, safe_filename, save_qr,
+)
 
 
 class TestCore(unittest.TestCase):
@@ -59,6 +64,84 @@ class TestCore(unittest.TestCase):
         self.assertEqual(restored.content, cfg.content)
         self.assertEqual(restored.fg_color, cfg.fg_color)
         self.assertEqual(restored.logo_scale, cfg.logo_scale)
+
+
+class TestBatch(unittest.TestCase):
+    def test_parse_text_tab_and_comma(self):
+        items = parse_text_lines("https://a.com\t甲\nhttps://b.com,乙\n裸内容\n")
+        self.assertEqual(len(items), 3)
+        self.assertEqual(items[0].content, "https://a.com")
+        self.assertEqual(items[0].name, "甲")
+        self.assertEqual(items[1].name, "乙")
+        self.assertEqual(items[2].name, "")
+
+    def test_parse_text_name_first(self):
+        items = parse_text_lines("甲,https://a.com", delimiter=",", name_first=True)
+        self.assertEqual(items[0].content, "https://a.com")
+        self.assertEqual(items[0].name, "甲")
+
+    def test_parse_delimited_file_csv(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False,
+                                         encoding="utf-8", newline="") as f:
+            f.write("内容,文件名\nhttps://a.com,甲\nhttps://b.com,乙\n")
+            path = f.name
+        try:
+            items = parse_delimited_file(path)
+            self.assertEqual(len(items), 2)  # 表头跳过
+            self.assertEqual(items[0].name, "甲")
+        finally:
+            os.unlink(path)
+
+    def test_parse_number_range(self):
+        items = parse_number_range(5, 7, prefix="NO.", pad=4)
+        self.assertEqual([i.content for i in items], ["NO.0005", "NO.0006", "NO.0007"])
+
+    def test_safe_filename_and_dedupe(self):
+        self.assertEqual(safe_filename('a/b:c*?'), "a_b_c")
+        names = assign_names([BatchItem("x", "同名"), BatchItem("y", "同名"), BatchItem("z")])
+        self.assertEqual(names, ["同名", "同名_2", "003"])
+
+    def test_export_batch_zip(self):
+        items = [BatchItem("https://a.com", "甲"), BatchItem("https://b.com", "乙")]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "batch.zip")
+            progress = []
+            result = export_batch_zip(QRConfig(box_size=4), items, path,
+                                      progress=lambda i, t, n: progress.append(i))
+            self.assertEqual(result["total"], 2)
+            self.assertEqual(result["ok"], 2)
+            self.assertEqual(result["failed"], [])
+            self.assertEqual(progress, [1, 2])
+            with zipfile.ZipFile(path) as zf:
+                self.assertSetEqual(set(zf.namelist()), {"甲.png", "乙.png"})
+                self.assertGreater(zf.getinfo("甲.png").file_size, 0)
+
+    def test_batch_item_template_and_resolver(self):
+        items = parse_text_lines("A\t甲\t模板一\nB\t乙")
+        self.assertEqual(items[0].template, "模板一")
+        self.assertEqual(items[1].template, "")
+        # 每行模板名经 resolver 覆盖样式
+        from qr_tool.core import QRConfig as QC
+        used = []
+        def resolver(name):
+            used.append(name)
+            return QC(fg_color="#FF0000")
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "tpl.zip")
+            result = export_batch_zip(QC(box_size=4), items, path,
+                                      template_resolver=resolver)
+            self.assertEqual(result["ok"], 2)
+            self.assertEqual(used, ["模板一"])
+
+    def test_export_batch_jpg_caption_template(self):
+        items = [BatchItem("content-A")]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "batch.zip")
+            result = export_batch_zip(QRConfig(box_size=4), items, path, fmt="jpg", scale=2,
+                                      name_mode="index", caption_template="{content}-{index}")
+            self.assertEqual(result["ok"], 1)
+            with zipfile.ZipFile(path) as zf:
+                self.assertTrue(zf.namelist()[0].endswith(".jpg"))
 
 
 if __name__ == "__main__":
